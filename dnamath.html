@@ -9,10 +9,12 @@
     .note { background: #fff8c5; border: 1px solid #d4a72c; padding: 0.65rem 0.85rem; border-radius: 6px; font-size: 0.92rem; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
     .controls { display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: end; margin-top: 0.75rem; }
+    .audio-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.85rem; padding: 0.65rem 0.75rem; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; }
+    .audio-label { font-weight: 600; margin-right: 0.25rem; font-size: 0.92rem; }
     label { display: block; font-weight: 600; margin-top: 0.75rem; }
     input[type="text"], select { padding: 0.5rem; font-family: ui-monospace, monospace; }
     input[type="text"] { width: 100%; box-sizing: border-box; text-transform: uppercase; }
-    button { padding: 0.6rem 1rem; cursor: pointer; }
+    button { padding: 0.55rem 0.9rem; cursor: pointer; }
     pre { background: #f4f6f8; padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-family: ui-monospace, monospace; }
     canvas { width: 100%; height: 145px; border: 1px solid #d0d7de; border-radius: 6px; margin-top: 0.4rem; }
     @media (max-width: 740px) { .grid-3 { grid-template-columns: 1fr; } }
@@ -60,7 +62,16 @@
     </div>
     <button id="resetHymnBtn" type="button">Load h.6 Approx. DNA</button>
     <button id="runBtn" type="button">Multiplex &amp; Demultiplex</button>
-    <button id="playBtn" type="button">Play Approx. Audio</button>
+  </div>
+
+  <div class="audio-controls" role="region" aria-label="Audio playback controls">
+    <span class="audio-label">Audio:</span>
+    <button id="playP1Btn" type="button">Play Parent 1</button>
+    <button id="playP2Btn" type="button">Play Parent 2</button>
+    <button id="playChildBtn" type="button">Play Child</button>
+    <button id="playSumBtn" type="button">Play Sum</button>
+    <button id="playMulBtn" type="button">Play Multiplexed</button>
+    <button id="stopAudioBtn" type="button">Stop Audio</button>
   </div>
 
   <div id="sumSection">
@@ -251,7 +262,45 @@
       return { rec1, rec2, recChild };
     }
 
-    let lastSumSignal = new Float32Array(0);
+    let audioCtx = null;
+    let activeSource = null;
+    let lastSignals = {
+      p1: new Float32Array(0),
+      p2: new Float32Array(0),
+      child: new Float32Array(0),
+      sum: new Float32Array(0),
+      mul: new Float32Array(0)
+    };
+
+    function stopAudio() {
+      if (activeSource) {
+        try { activeSource.stop(); } catch (_) {}
+        activeSource.disconnect();
+        activeSource = null;
+      }
+    }
+
+    function playSignal(signal, normDivisor = 1, gain = 0.25) {
+      if (!signal || !signal.length) return;
+      stopAudio();
+      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtx) audioCtx = new AudioContextCtor();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const buffer = audioCtx.createBuffer(1, signal.length, SAMPLE_RATE);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < signal.length; i++) {
+        data[i] = (signal[i] / normDivisor) * gain;
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(audioCtx.destination);
+      src.onended = () => {
+        if (activeSource === src) activeSource = null;
+      };
+      activeSource = src;
+      src.start();
+    }
 
     document.getElementById("runBtn").addEventListener("click", () => {
       const p1 = sanitizeDna(document.getElementById("parent1").value) || "A";
@@ -267,6 +316,9 @@
       }
 
       const len = Math.max(p1.length, p2.length, child.length);
+      const p1Signal = new Float32Array(len * N);
+      const p2Signal = new Float32Array(len * N);
+      const childSignal = new Float32Array(len * N);
       const sumSignal = new Float32Array(len * N);
       const mulSignal = new Float32Array(len * N);
       const triads = [];
@@ -282,11 +334,22 @@
         const f3 = synthesizeFrame(b3, BANDS.child);
 
         for (let i = 0; i < N; i++) {
-          sumSignal[t * N + i] = f1[i] + f2[i] + f3[i];
-          mulSignal[t * N + i] = f1[i] * f2[i] * f3[i];
+          const offset = t * N + i;
+          p1Signal[offset] = f1[i];
+          p2Signal[offset] = f2[i];
+          childSignal[offset] = f3[i];
+          sumSignal[offset] = f1[i] + f2[i] + f3[i];
+          mulSignal[offset] = f1[i] * f2[i] * f3[i];
         }
       }
-      lastSumSignal = sumSignal;
+
+      lastSignals = {
+        p1: p1Signal,
+        p2: p2Signal,
+        child: childSignal,
+        sum: sumSignal,
+        mul: mulSignal
+      };
 
       const mode = document.getElementById("mode").value;
       const showSum = mode === "both" || mode === "sum";
@@ -336,20 +399,12 @@
       document.getElementById("output").textContent = lines.join("\n");
     });
 
-    document.getElementById("playBtn").addEventListener("click", () => {
-      if (!lastSumSignal.length) return;
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioCtx();
-      const buffer = ctx.createBuffer(1, lastSumSignal.length, SAMPLE_RATE);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < lastSumSignal.length; i++) {
-        data[i] = (lastSumSignal[i] / 3) * 0.25;
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.connect(ctx.destination);
-      src.start();
-    });
+    document.getElementById("playP1Btn").addEventListener("click", () => playSignal(lastSignals.p1, 1, 0.25));
+    document.getElementById("playP2Btn").addEventListener("click", () => playSignal(lastSignals.p2, 1, 0.25));
+    document.getElementById("playChildBtn").addEventListener("click", () => playSignal(lastSignals.child, 1, 0.25));
+    document.getElementById("playSumBtn").addEventListener("click", () => playSignal(lastSignals.sum, 3, 0.25));
+    document.getElementById("playMulBtn").addEventListener("click", () => playSignal(lastSignals.mul, 1, 0.35));
+    document.getElementById("stopAudioBtn").addEventListener("click", stopAudio);
 
     document.getElementById("resetHymnBtn").addEventListener("click", () => {
       loadHymnDna();
