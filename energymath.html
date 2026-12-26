@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MP4 Energy to Mass (E = mc²)</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 640px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      box-sizing: border-box;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.35rem;
+    }
+    p.sub {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    input {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.6);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .full {
+      grid-column: 1 / -1;
+    }
+    .status {
+      margin-top: 10px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      min-height: 1.2em;
+    }
+    .results {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .label {
+      color: var(--muted);
+    }
+    .value {
+      font-weight: 600;
+      color: var(--accent);
+      text-align: right;
+    }
+    .note {
+      margin-top: 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Uploaded MP4 → Mass (m = E / c²)</h1>
+    <p class="sub">Audio PCM + sampled frame luma · Exact c = 299,792,458 m/s</p>
+
+    <div class="grid">
+      <label class="full">
+        Upload MP4 file
+        <input id="mp4File" type="file" accept=".mp4,video/mp4" />
+      </label>
+
+      <label>
+        Audio scale (J per unit ∑x²)
+        <input id="audioScale" type="number" step="any" min="0" value="1" />
+      </label>
+
+      <label>
+        Video scale (J per unit ∑Y²)
+        <input id="videoScale" type="number" step="any" min="0" value="1" />
+      </label>
+
+      <label>
+        Sample rate (frames/sec)
+        <input id="sampleFps" type="number" step="1" min="1" max="30" value="5" />
+      </label>
+
+      <label>
+        Reference Power (W)
+        <input id="refPower" type="number" step="any" min="0" value="10" />
+      </label>
+    </div>
+
+    <div class="status" id="status">Select an MP4 file to analyze.</div>
+
+    <section class="results" aria-live="polite">
+      <div class="row">
+        <span class="label">Duration</span>
+        <span class="value" id="durationOut">—</span>
+      </div>
+      <div class="row">
+        <span class="label">Audio signal energy (∑x²)</span>
+        <span class="value" id="audioEnergyOut">—</span>
+      </div>
+      <div class="row">
+        <span class="label">Video luma energy (∑Y²)</span>
+        <span class="value" id="videoEnergyOut">—</span>
+      </div>
+      <div class="row">
+        <span class="label">Combined mapped energy (E_total)</span>
+        <span class="value" id="totalEnergyOut">—</span>
+      </div>
+      <div class="row">
+        <span class="label">Equivalent mass (E_total / c²)</span>
+        <span class="value" id="massTotalOut">—</span>
+      </div>
+      <div class="row">
+        <span class="label">Reference mass (P_ref × t / c²)</span>
+        <span class="value" id="massRefOut">—</span>
+      </div>
+    </section>
+
+    <p class="note">
+      Codec support depends on your browser (H.264/AAC MP4 is most reliable). Frames are downscaled to 160 px wide for fast local sampling.
+    </p>
+  </main>
+
+  <script>
+    const C = 299792458;
+    const C2 = C * C;
+
+    const fileEl = document.getElementById("mp4File");
+    const audioScaleEl = document.getElementById("audioScale");
+    const videoScaleEl = document.getElementById("videoScale");
+    const sampleFpsEl = document.getElementById("sampleFps");
+    const refPowerEl = document.getElementById("refPower");
+    const statusEl = document.getElementById("status");
+
+    const durationOut = document.getElementById("durationOut");
+    const audioEnergyOut = document.getElementById("audioEnergyOut");
+    const videoEnergyOut = document.getElementById("videoEnergyOut");
+    const totalEnergyOut = document.getElementById("totalEnergyOut");
+    const massTotalOut = document.getElementById("massTotalOut");
+    const massRefOut = document.getElementById("massRefOut");
+
+    let audioCtx = null;
+    let lastMetrics = null;
+
+    function fmtSci(val) {
+      if (!Number.isFinite(val)) return "—";
+      if (val === 0) return "0";
+      return val.toExponential(6);
+    }
+
+    async function decodeAudioEnergy(arrayBuf) {
+      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtx) audioCtx = new AudioContextCtor();
+      try {
+        const buffer = await audioCtx.decodeAudioData(arrayBuf.slice(0));
+        let sumSq = 0;
+        for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+          const data = buffer.getChannelData(ch);
+          for (let i = 0; i < data.length; i++) {
+            const s = data[i];
+            sumSq += s * s;
+          }
+        }
+        return { duration: buffer.duration, audioEnergy: sumSq };
+      } catch {
+        return { duration: 0, audioEnergy: 0 };
+      }
+    }
+
+    function waitEvent(target, eventName) {
+      return new Promise((resolve, reject) => {
+        const onOk = () => { cleanup(); resolve(); };
+        const onErr = () => { cleanup(); reject(new Error("Video decode failed")); };
+        const cleanup = () => {
+          target.removeEventListener(eventName, onOk);
+          target.removeEventListener("error", onErr);
+        };
+        target.addEventListener(eventName, onOk, { once: true });
+        target.addEventListener("error", onErr, { once: true });
+      });
+    }
+
+    async function sampleVideoEnergy(file, fps) {
+      const url = URL.createObjectURL(file);
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.src = url;
+
+      try {
+        await waitEvent(video, "loadedmetadata");
+        const duration = Number.isFinite(video.duration) ? video.duration : 0;
+        if (duration <= 0 || !video.videoWidth || !video.videoHeight) {
+          return { duration, videoEnergy: 0, frames: 0 };
+        }
+
+        const outW = 160;
+        const outH = Math.max(1, Math.round((video.videoHeight / video.videoWidth) * outW));
+        const canvas = document.createElement("canvas");
+        canvas.width = outW;
+        canvas.height = outH;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+        const step = 1 / Math.max(1, Math.min(30, fps));
+        let videoEnergy = 0;
+        let frames = 0;
+
+        for (let t = 0; t < duration; t += step) {
+          video.currentTime = Math.min(t, Math.max(0, duration - 0.001));
+          await waitEvent(video, "seeked");
+          ctx.drawImage(video, 0, 0, outW, outH);
+          const { data } = ctx.getImageData(0, 0, outW, outH);
+
+          let frameSumSq = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i] / 255;
+            const g = data[i + 1] / 255;
+            const b = data[i + 2] / 255;
+            const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            frameSumSq += y * y;
+          }
+          videoEnergy += frameSumSq;
+          frames++;
+        }
+
+        return { duration, videoEnergy, frames };
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    function render() {
+      if (!lastMetrics) return;
+      const aScale = Math.max(0, Number(audioScaleEl.value) || 0);
+      const vScale = Math.max(0, Number(videoScaleEl.value) || 0);
+      const refPower = Math.max(0, Number(refPowerEl.value) || 0);
+
+      const totalEnergy = aScale * lastMetrics.audioEnergy + vScale * lastMetrics.videoEnergy;
+      const refEnergy = refPower * lastMetrics.duration;
+
+      durationOut.textContent = `${lastMetrics.duration.toFixed(2)} s`;
+      audioEnergyOut.textContent = fmtSci(lastMetrics.audioEnergy);
+      videoEnergyOut.textContent = fmtSci(lastMetrics.videoEnergy);
+      totalEnergyOut.textContent = `${fmtSci(totalEnergy)} J`;
+      massTotalOut.textContent = `${fmtSci(totalEnergy / C2)} kg`;
+      massRefOut.textContent = `${fmtSci(refEnergy / C2)} kg`;
+    }
+
+    fileEl.addEventListener("change", async () => {
+      const file = fileEl.files && fileEl.files[0];
+      if (!file) return;
+
+      const fps = Math.max(1, Math.min(30, Number(sampleFpsEl.value) || 5));
+      statusEl.textContent = `Analyzing ${file.name} at ${fps} fps...`;
+
+      try {
+        const arrayBuf = await file.arrayBuffer();
+        const [audioRes, videoRes] = await Promise.all([
+          decodeAudioEnergy(arrayBuf),
+          sampleVideoEnergy(file, fps)
+        ]);
+
+        const duration = Math.max(audioRes.duration, videoRes.duration);
+        lastMetrics = {
+          duration,
+          audioEnergy: audioRes.audioEnergy,
+          videoEnergy: videoRes.videoEnergy
+        };
+
+        statusEl.textContent = `Done: ${file.name} (${videoRes.frames} sampled frames).`;
+        render();
+      } catch (err) {
+        statusEl.textContent = `Could not analyze MP4: ${err && err.message ? err.message : "unsupported codec"}`;
+      }
+    });
+
+    [audioScaleEl, videoScaleEl, refPowerEl].forEach((el) => {
+      el.addEventListener("input", render);
+      el.addEventListener("change", render);
+    });
+  </script>
+</body>
+</html>
