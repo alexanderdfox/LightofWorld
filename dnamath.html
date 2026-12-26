@@ -18,6 +18,11 @@
     input[type="text"] { width: 100%; box-sizing: border-box; text-transform: uppercase; }
     button { padding: 0.55rem 0.85rem; cursor: pointer; }
     canvas { width: 100%; height: 120px; border: 1px solid #d0d7de; border-radius: 6px; margin-top: 0.35rem; }
+    #freqArtCanvas { height: 260px; background: #0d1117; }
+    .art-preview { margin-top: 0.6rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+    .art-preview img { max-width: 100%; max-height: 220px; border: 1px solid #d0d7de; border-radius: 6px; background: #0d1117; }
+    .legend { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 0.4rem; font-size: 0.85rem; color: #57606a; }
+    .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; border: 1px solid rgba(0,0,0,0.2); }
     table { width: 100%; border-collapse: collapse; margin-top: 0.85rem; font-size: 0.9rem; }
     th, td { border: 1px solid #d0d7de; padding: 0.42rem 0.55rem; text-align: left; }
     th { background: #f6f8fa; }
@@ -29,7 +34,7 @@
 </head>
 <body>
   <h1>Hurrian Hymn (h.6) — DNA Multiplexer, Audio Decoder &amp; Lyre MP3 Exporter</h1>
-  <p>Combines FDM/ring-modulation DNA multiplexing, Goertzel decoding from an uploaded audio file (<code>.mp3</code>, <code>.ogg</code>, <code>.wav</code>), and a warm plucked-lyre/drone synthesizer exported as <strong>MP3</strong>.</p>
+  <p>Combines FDM/ring-modulation DNA multiplexing, Goertzel decoding from an uploaded audio file (<code>.mp3</code>, <code>.ogg</code>, <code>.wav</code>), frequency-to-color visual art (PNG export), and a warm plucked-lyre/drone synthesizer exported as <strong>MP3</strong>.</p>
   <div class="note">
     <strong>Approximation note:</strong> Cuneiform notation on h.6 specifies string-pair terms and counts rather than exact modern Hz. Musical rendering uses a D-Dorian-like pitch set (<code>D4–D5</code>), subtle plucked harmonics, overlapping string decay, and a low fifth/octave drone. MP3 encoding runs client-side via <code>lamejs</code> (with a WAV fallback only if the CDN script is blocked offline).
   </div>
@@ -84,6 +89,14 @@
       </select>
     </div>
     <div>
+      <label for="colorMode">Frequency Color Map</label>
+      <select id="colorMode">
+        <option value="spectral" selected>Spectral Hue (Hz → HSL)</option>
+        <option value="band_rgb">Band RGB (P1/P2/Child)</option>
+        <option value="cuneiform">Warm Clay &amp; Lapis</option>
+      </select>
+    </div>
+    <div>
       <label for="bitrate">MP3 Bitrate</label>
       <select id="bitrate">
         <option value="128">128 kbps</option>
@@ -109,13 +122,26 @@
     <button id="stopBtn" type="button">Stop</button>
   </div>
 
-  <div class="audio-controls" role="region" aria-label="MP3 export controls">
-    <span class="audio-label">Export MP3:</span>
+  <div class="audio-controls" role="region" aria-label="MP3 and PNG export controls">
+    <span class="audio-label">Export:</span>
     <button id="exportHymnMp3Btn" type="button">Export Hymn (.mp3)</button>
     <button id="exportMelodyMp3Btn" type="button">Export Melody (.mp3)</button>
     <button id="exportRawBundleBtn" type="button">Export Raw FDM + Hymn (.mp3)</button>
+    <button id="exportArtPngBtn" type="button">Export Frequency Picture (.png)</button>
   </div>
   <div id="status" class="status" aria-live="polite"></div>
+
+  <label for="freqArtCanvas">Frequency-to-Color Picture (Band Mosaic, Interference Waves &amp; Pitch Ribbon)</label>
+  <canvas id="freqArtCanvas" width="980" height="260"></canvas>
+  <div class="legend">
+    <span><i class="swatch" style="background:#e05a47"></i>Low Hz (300–600 Hz P1)</span>
+    <span><i class="swatch" style="background:#2da44e"></i>Mid Hz (900–1350 Hz P2)</span>
+    <span><i class="swatch" style="background:#2f81f7"></i>High Hz (1600–2200 Hz Child)</span>
+    <span>Rows: Top = P1 band, Middle = P2 band, Lower = Child band, Bottom = Interference &amp; Pitch Contour</span>
+  </div>
+  <div class="art-preview">
+    <img id="artPngPreview" alt="Rendered PNG preview of frequency-based color picture" />
+  </div>
 
   <label for="sumCanvas">FDM Sum Waveform (f1 + f2 + f3)</label>
   <canvas id="sumCanvas" width="980" height="120"></canvas>
@@ -182,6 +208,7 @@
     let activeSource = null;
     let rows = [];
     let rawSignals = { sum: new Float32Array(0), mul: new Float32Array(0) };
+    let lastArtPngDataUrl = "";
 
     function sanitizeDna(s) { return (s || "").toUpperCase().replace(/[^ACGT]/g, ""); }
 
@@ -239,6 +266,135 @@
       return best;
     }
 
+    function freqToColor(hz, role, mode) {
+      const norm = Math.max(0, Math.min(1, (hz - 250) / (2300 - 250)));
+      if (mode === "band_rgb") {
+        if (role === "p1") return `hsl(${Math.round(5 + norm * 30)}, 82%, 52%)`;
+        if (role === "p2") return `hsl(${Math.round(125 + norm * 45)}, 72%, 46%)`;
+        return `hsl(${Math.round(195 + norm * 45)}, 88%, 55%)`;
+      }
+      if (mode === "cuneiform") {
+        const hue = Math.round(24 + norm * 196);
+        const sat = role === "p2" ? 55 : 70;
+        const light = role === "child" ? 58 : 48;
+        return `hsl(${hue}, ${sat}%, ${light}%)`;
+      }
+      // Spectral hue across visible frequencies
+      const hue = Math.round((1 - norm) * 285);
+      return `hsl(${hue}, 86%, 54%)`;
+    }
+
+    function renderFrequencyPicture() {
+      const canvas = document.getElementById("freqArtCanvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width, h = canvas.height;
+      const mode = document.getElementById("colorMode").value;
+
+      ctx.fillStyle = "#0d1117";
+      ctx.fillRect(0, 0, w, h);
+
+      if (!rows.length) return;
+
+      const cols = rows.length;
+      const colW = w / cols;
+      const bandH = Math.floor(h * 0.21);
+
+      // 1. Band color blocks (P1, P2, Child) with radial frequency glow
+      for (let i = 0; i < cols; i++) {
+        const r = rows[i];
+        const f1 = BANDS.p1[r.b1], f2 = BANDS.p2[r.b2], f3 = BANDS.child[r.b3];
+        const x = i * colW;
+
+        const bands = [
+          { y: 0, hz: f1, role: "p1", label: `${r.b1} ${f1}Hz` },
+          { y: bandH, hz: f2, role: "p2", label: `${r.b2} ${f2}Hz` },
+          { y: bandH * 2, hz: f3, role: "child", label: `${r.b3} ${f3}Hz` }
+        ];
+
+        for (const b of bands) {
+          const baseCol = freqToColor(b.hz, b.role, mode);
+          const grad = ctx.createLinearGradient(x, b.y, x, b.y + bandH);
+          grad.addColorStop(0, baseCol);
+          grad.addColorStop(0.5, "#161b22");
+          grad.addColorStop(1, baseCol);
+          ctx.fillStyle = grad;
+          ctx.fillRect(x, b.y, Math.ceil(colW) + 0.5, bandH);
+
+          // Harmonic ripple lines inside each cell
+          const stripes = Math.max(2, Math.min(8, Math.round(b.hz / 320)));
+          ctx.strokeStyle = "rgba(255,255,255,0.22)";
+          ctx.lineWidth = 1;
+          for (let s = 1; s < stripes; s++) {
+            const sy = b.y + (bandH / stripes) * s;
+            ctx.beginPath();
+            ctx.moveTo(x + 1, sy);
+            ctx.lineTo(x + colW - 1, sy);
+            ctx.stroke();
+          }
+
+          if (colW >= 44) {
+            ctx.fillStyle = "rgba(255,255,255,0.92)";
+            ctx.font = "11px ui-monospace, monospace";
+            ctx.fillText(b.label, x + 4, b.y + 14);
+          }
+        }
+      }
+
+      // 2. Bottom composite interference & musical pitch ribbon
+      const ribbonY = bandH * 3;
+      const ribbonH = h - ribbonY;
+      ctx.fillStyle = "#090c10";
+      ctx.fillRect(0, ribbonY, w, ribbonH);
+
+      for (let x = 0; x < w; x++) {
+        const idx = Math.min(cols - 1, Math.floor((x / w) * cols));
+        const r = rows[idx];
+        const f1 = BANDS.p1[r.b1], f2 = BANDS.p2[r.b2], f3 = BANDS.child[r.b3];
+        const t = x / w;
+        const wave =
+          Math.sin(t * Math.PI * 2 * (f1 / 95)) * 0.45 +
+          Math.sin(t * Math.PI * 2 * (f2 / 140)) * 0.35 +
+          Math.sin(t * Math.PI * 2 * (f3 / 210)) * 0.20;
+
+        const blendHz = (f1 * 0.45 + f2 * 0.35 + f3 * 0.20);
+        const col = freqToColor(blendHz, "child", mode);
+        const ampH = Math.abs(wave) * (ribbonH * 0.45);
+        const mid = ribbonY + ribbonH * 0.5;
+
+        ctx.fillStyle = col;
+        ctx.fillRect(x, mid - ampH, 1.2, ampH * 2);
+      }
+
+      // Overlay musical pitch contour (D4-D5)
+      ctx.beginPath();
+      for (let i = 0; i < cols; i++) {
+        const r = rows[i];
+        const pitchNorm = Math.max(0, Math.min(1, (r.f1 - NOTE_HZ.D4) / (NOTE_HZ.D5 - NOTE_HZ.D4)));
+        const px = (i + 0.5) * colW;
+        const py = ribbonY + ribbonH - 10 - pitchNorm * (ribbonH - 20);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Convert rendered picture to PNG data URL for visual inspection and download
+      lastArtPngDataUrl = canvas.toDataURL("image/png");
+      document.getElementById("artPngPreview").src = lastArtPngDataUrl;
+    }
+
+    function exportArtPng() {
+      if (!lastArtPngDataUrl) renderFrequencyPicture();
+      if (!lastArtPngDataUrl) return;
+      const a = document.createElement("a");
+      a.href = lastArtPngDataUrl;
+      a.download = "hurrian_h6_frequency_picture.png";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      document.getElementById("status").textContent = "Exported hurrian_h6_frequency_picture.png.";
+    }
+
     function drawWave(id, sig, color, div) {
       const c = document.getElementById(id), ctx = c.getContext("2d");
       ctx.clearRect(0, 0, c.width, c.height);
@@ -283,6 +439,7 @@
         }
       }
       rawSignals = { sum: sumSig, mul: mulSig };
+      renderFrequencyPicture();
       drawWave("sumCanvas", sumSig, "#0969da", 3);
       drawWave("mulCanvas", mulSig, "#9a6700", 1);
 
@@ -301,7 +458,7 @@
       const baseLen = Math.max(p1.length, p2.length, HYMN_H6_APPROX.length);
       const child = sanitizeDna(document.getElementById("child").value) || deriveChild(p1, p2, rule, baseLen);
       buildRowsFromDna(p1, p2, child, mode);
-      document.getElementById("status").textContent = `Mapped ${rows.length} h.6 steps.`;
+      document.getElementById("status").textContent = `Mapped ${rows.length} h.6 steps and generated PNG picture.`;
     }
 
     function getCtx() {
@@ -481,11 +638,13 @@
       document.getElementById("parent2").value = p2;
       document.getElementById("child").value = child;
       buildRowsFromDna(p1, p2, child, document.getElementById("octaveMode").value);
-      status.textContent = `Imported ${file.name} (${count} frames) and rebuilt h.6 arrangement.`;
+      status.textContent = `Imported ${file.name} (${count} frames) and rebuilt h.6 arrangement + PNG.`;
     }
 
     document.getElementById("runBtn").addEventListener("click", runMultiplexer);
     document.getElementById("resetBtn").addEventListener("click", () => { loadDefaultHymn(); runMultiplexer(); });
+    document.getElementById("colorMode").addEventListener("change", renderFrequencyPicture);
+    document.getElementById("exportArtPngBtn").addEventListener("click", exportArtPng);
     document.getElementById("playHymnBtn").addEventListener("click", () => playBuffer(renderHymnBuffer(getCtx())));
     document.getElementById("playMelodyBtn").addEventListener("click", () => playBuffer(renderHymnBuffer(getCtx(), "melody_only")));
     document.getElementById("playRawSumBtn").addEventListener("click", () => playRaw(rawSignals.sum, 3));
