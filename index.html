@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DNA to Audible Frequency (Parents)</title>
+  <title>DNA to Audible & Light Frequency (Parents)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -97,6 +97,7 @@
       margin-top: 14px;
       font-size: 0.85rem;
       color: var(--muted);
+      line-height: 1.5;
     }
     .readout {
       margin-top: 16px;
@@ -104,7 +105,7 @@
       grid-template-columns: 1fr 1fr;
       gap: 12px;
       font-family: ui-monospace, monospace;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
     }
     .readout div {
       background: #0b1120;
@@ -112,20 +113,30 @@
       border-radius: 8px;
       border: 1px solid #1e293b;
     }
+    .section-label {
+      margin: 16px 0 6px;
+      font-size: 0.82rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
     canvas {
       width: 100%;
-      height: 150px;
-      margin-top: 16px;
       background: #0b1120;
       border-radius: 10px;
       display: block;
+      border: 1px solid rgba(148, 163, 184, 0.14);
     }
+    #scope { height: 130px; }
+    #lightCanvas { height: 210px; }
   </style>
 </head>
 <body>
   <div class="app">
-    <h1>DNA to Audible Frequency (Per Parent)</h1>
-    <p class="sub">Maps A, T, C, G bases into human-audible frequencies (220–880 Hz). Parent 1 pans left; Parent 2 pans right when played together.</p>
+    <h1>DNA to Audible &amp; Light Frequency (Per Parent)</h1>
+    <p class="sub">Maps A, T, C, G bases into audible frequencies (Hz) and visible light frequencies (THz / nm). Parent 1 pans left; Parent 2 pans right when played together.</p>
 
     <div class="grid">
       <div class="parent-card">
@@ -166,10 +177,21 @@
       <div id="p2Readout">Parent 2: —</div>
     </div>
 
-    <canvas id="scope" width="770" height="150"></canvas>
+    <div class="section-label">
+      <span>Audio Oscilloscope</span>
+      <span>Time-Domain</span>
+    </div>
+    <canvas id="scope" width="770" height="130"></canvas>
+
+    <div class="section-label">
+      <span>Light Frequency Visual</span>
+      <span id="lightStatus">Idle (380–750 nm)</span>
+    </div>
+    <canvas id="lightCanvas" width="770" height="210"></canvas>
 
     <div class="mapping">
-      Base mapping: <strong>A</strong> = 261.63 Hz (C4), <strong>T</strong> = 329.63 Hz (E4), <strong>C</strong> = 392.00 Hz (G4), <strong>G</strong> = 523.25 Hz (C5). Non-ATCG characters are ignored.
+      Audio mapping: <strong>A</strong> = 261.63 Hz (C4), <strong>T</strong> = 329.63 Hz (E4), <strong>C</strong> = 392.00 Hz (G4), <strong>G</strong> = 523.25 Hz (C5).<br />
+      Light mapping (visible spectrum): <strong>A</strong> = 650 nm (~461 THz, Red), <strong>T</strong> = 575 nm (~521 THz, Yellow), <strong>C</strong> = 515 nm (~582 THz, Green), <strong>G</strong> = 460 nm (~652 THz, Blue). Non-ATCG characters are ignored.
     </div>
   </div>
 
@@ -181,10 +203,26 @@
       G: 523.25
     };
 
+    const BASE_WAVELENGTH_NM = {
+      A: 650,
+      T: 575,
+      C: 515,
+      G: 460
+    };
+
+    const SPEED_OF_LIGHT_NM_PER_S = 2.99792458e17; // c in nm/s -> THz = c / (nm * 1e12)
+
     let audioCtx = null;
+    let analyser = null;
+    let analyserData = null;
     let activeTimers = [];
     let activeNodes = [];
     let animId = null;
+
+    const visualState = {
+      p1: { active: false, base: null, freq: 0, nm: 650, energy: 0, index: -1 },
+      p2: { active: false, base: null, freq: 0, nm: 575, energy: 0, index: -1 }
+    };
 
     const tempoInput = document.getElementById("tempo");
     const tempoVal = document.getElementById("tempoVal");
@@ -196,10 +234,60 @@
       return (str.toUpperCase().match(/[ATCG]/g) || []);
     }
 
+    function nmToTHz(nm) {
+      return SPEED_OF_LIGHT_NM_PER_S / (nm * 1e12);
+    }
+
+    function wavelengthToRGB(wavelength) {
+      const nm = Math.max(380, Math.min(750, wavelength));
+      let r = 0, g = 0, b = 0;
+
+      if (nm >= 380 && nm < 440) {
+        r = -(nm - 440) / (440 - 380);
+        g = 0;
+        b = 1;
+      } else if (nm < 490) {
+        r = 0;
+        g = (nm - 440) / (490 - 440);
+        b = 1;
+      } else if (nm < 510) {
+        r = 0;
+        g = 1;
+        b = -(nm - 510) / (510 - 490);
+      } else if (nm < 580) {
+        r = (nm - 510) / (580 - 510);
+        g = 1;
+        b = 0;
+      } else if (nm < 645) {
+        r = 1;
+        g = -(nm - 645) / (645 - 580);
+        b = 0;
+      } else {
+        r = 1;
+        g = 0;
+        b = 0;
+      }
+
+      let factor = 1;
+      if (nm < 420) factor = 0.3 + 0.7 * (nm - 380) / (420 - 380);
+      else if (nm > 700) factor = 0.3 + 0.7 * (750 - nm) / (750 - 700);
+
+      const toByte = (v) => Math.round(Math.pow(Math.max(0, v) * factor, 0.8) * 255);
+      return { r: toByte(r), g: toByte(g), b: toByte(b) };
+    }
+
+    function rgbStr(rgb, alpha = 1) {
+      return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+    }
+
     function ensureAudio() {
       if (!audioCtx) {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
         audioCtx = new AudioContext();
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        analyserData = new Uint8Array(analyser.frequencyBinCount);
+        analyser.connect(audioCtx.destination);
       }
       if (audioCtx.state === "suspended") {
         audioCtx.resume();
@@ -216,12 +304,14 @@
         } catch (_) {}
       });
       activeNodes = [];
-      if (animId) cancelAnimationFrame(animId);
+      visualState.p1.active = false;
+      visualState.p2.active = false;
       document.getElementById("p1Info").textContent = "Stopped";
       document.getElementById("p2Info").textContent = "Stopped";
+      document.getElementById("lightStatus").textContent = "Stopped";
     }
 
-    function playParent(seq, pan, labelId, readoutId, title, pitchShift = 1) {
+    function playParent(seq, pan, labelId, readoutId, title, pitchShift = 1, stateKey) {
       if (!seq.length) return;
       ensureAudio();
 
@@ -240,26 +330,40 @@
       if (panner) {
         panner.pan.setValueAtTime(pan, now);
         gain.connect(panner);
-        panner.connect(audioCtx.destination);
+        panner.connect(analyser);
       } else {
-        gain.connect(audioCtx.destination);
+        gain.connect(analyser);
       }
 
       osc.start(now);
       activeNodes.push({ osc, gain });
 
+      const st = visualState[stateKey];
+
       seq.forEach((base, idx) => {
         const t = setTimeout(() => {
           const freq = BASE_FREQ[base] * pitchShift;
+          // Shift optical wavelength subtly with pitchShift so Parent 2 is distinguishable
+          const nm = Math.max(380, Math.min(750, BASE_WAVELENGTH_NM[base] / Math.pow(pitchShift, 0.35)));
+          const thz = nmToTHz(nm);
           const cur = audioCtx.currentTime;
+
           osc.frequency.setTargetAtTime(freq, cur, 0.015);
           gain.gain.cancelScheduledValues(cur);
           gain.gain.setValueAtTime(0.001, cur);
           gain.gain.linearRampToValueAtTime(0.18, cur + 0.02);
           gain.gain.exponentialRampToValueAtTime(0.02, cur + (stepMs / 1000) * 0.92);
 
+          st.active = true;
+          st.base = base;
+          st.freq = freq;
+          st.nm = nm;
+          st.energy = 1;
+          st.index = idx;
+
           document.getElementById(labelId).textContent = `${idx + 1}/${seq.length}`;
-          document.getElementById(readoutId).textContent = `${title}: ${base} → ${freq.toFixed(1)} Hz`;
+          document.getElementById(readoutId).textContent =
+            `${title}: ${base} → ${freq.toFixed(1)} Hz | ${nm.toFixed(0)} nm (${thz.toFixed(0)} THz)`;
         }, idx * stepMs);
         activeTimers.push(t);
       });
@@ -269,6 +373,7 @@
           gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.03);
           osc.stop(audioCtx.currentTime + 0.12);
         } catch (_) {}
+        st.active = false;
         document.getElementById(labelId).textContent = "Done";
       }, seq.length * stepMs + 80);
       activeTimers.push(endTimer);
@@ -279,73 +384,178 @@
       const ctx = canvas.getContext("2d");
       const seq1 = cleanDNA(document.getElementById("dna1").value);
       const seq2 = cleanDNA(document.getElementById("dna2").value);
-      const stepMs = Number(tempoInput.value);
 
-      const analyser = audioCtx ? audioCtx.createAnalyser() : null;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "#1e293b";
+      ctx.beginPath();
+      ctx.moveTo(0, canvas.height / 2);
+      ctx.lineTo(canvas.width, canvas.height / 2);
+      ctx.stroke();
+
       if (analyser && activeNodes.length) {
-        activeNodes.forEach(({ gain }) => gain.connect(analyser));
-      }
-
-      const data = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
-
-      function render() {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = "#1e293b";
+        analyser.getByteTimeDomainData(analyserData);
+        ctx.strokeStyle = "#22c55e";
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(0, canvas.height / 2);
-        ctx.lineTo(canvas.width, canvas.height / 2);
+        for (let i = 0; i < analyserData.length; i++) {
+          const x = (i / analyserData.length) * canvas.width;
+          const y = (analyserData[i] / 128) * (canvas.height / 2);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
         ctx.stroke();
+      } else {
+        const maxLen = Math.max(seq1.length, seq2.length, 1);
+        const barW = canvas.width / maxLen;
+        seq1.forEach((b, i) => {
+          const h = ((BASE_FREQ[b] - 200) / 400) * (canvas.height * 0.42);
+          ctx.fillStyle = "rgba(56, 189, 248, 0.7)";
+          ctx.fillRect(i * barW, canvas.height / 2 - h, Math.max(2, barW - 2), h);
+        });
+        seq2.forEach((b, i) => {
+          const h = ((BASE_FREQ[b] - 200) / 400) * (canvas.height * 0.42);
+          ctx.fillStyle = "rgba(244, 114, 182, 0.7)";
+          ctx.fillRect(i * barW, canvas.height / 2, Math.max(2, barW - 2), h);
+        });
+      }
+    }
 
-        if (analyser && activeNodes.length) {
-          analyser.fftSize = 1024;
-          analyser.getByteTimeDomainData(data);
-          ctx.strokeStyle = "#22c55e";
-          ctx.lineWidth = 2;
+    function drawLightVisual(timeMs, seq1, seq2) {
+      const canvas = document.getElementById("lightCanvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      const beamH = 132;
+      const stripY = beamH + 14;
+      const stripH = 26;
+      const rulerY = stripY + stripH + 12;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Decay energy smoothly
+      visualState.p1.energy *= visualState.p1.active ? 0.98 : 0.92;
+      visualState.p2.energy *= visualState.p2.active ? 0.98 : 0.92;
+
+      const s1 = visualState.p1;
+      const s2 = visualState.p2;
+      const rgb1 = wavelengthToRGB(s1.nm);
+      const rgb2 = wavelengthToRGB(s2.nm);
+
+      // Active light beams + wave interference
+      const t = timeMs * 0.004;
+      if (s1.energy > 0.02 || s2.energy > 0.02) {
+        if (s1.energy > 0.02) {
+          const grad1 = ctx.createLinearGradient(0, 0, w * 0.65, 0);
+          grad1.addColorStop(0, rgbStr(rgb1, 0.55 * s1.energy));
+          grad1.addColorStop(1, rgbStr(rgb1, 0.04));
+          ctx.fillStyle = grad1;
+          ctx.fillRect(0, 0, w, beamH);
+        }
+        if (s2.energy > 0.02) {
+          const grad2 = ctx.createLinearGradient(w, 0, w * 0.35, 0);
+          grad2.addColorStop(0, rgbStr(rgb2, 0.55 * s2.energy));
+          grad2.addColorStop(1, rgbStr(rgb2, 0.04));
+          ctx.fillStyle = grad2;
+          ctx.fillRect(0, 0, w, beamH);
+        }
+
+        // Optical wave lines scaled visually from THz
+        const drawWave = (nm, energy, rgb, phaseOffset) => {
+          if (energy <= 0.02) return;
+          const thz = nmToTHz(nm);
+          const cycles = ((thz - 400) / 400) * 14 + 6;
+          ctx.strokeStyle = rgbStr(rgb, Math.min(1, 0.35 + energy * 0.65));
+          ctx.lineWidth = 2.5;
           ctx.beginPath();
-          for (let i = 0; i < data.length; i++) {
-            const x = (i / data.length) * canvas.width;
-            const y = (data[i] / 128) * (canvas.height / 2);
-            if (i === 0) ctx.moveTo(x, y);
+          for (let x = 0; x <= w; x += 4) {
+            const normX = x / w;
+            const y = beamH / 2 + Math.sin(normX * Math.PI * 2 * cycles - t * 3 + phaseOffset) * (34 * energy);
+            if (x === 0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
           }
           ctx.stroke();
-        } else {
-          // Static frequency bar preview for both parents
-          const maxLen = Math.max(seq1.length, seq2.length, 1);
-          const barW = canvas.width / maxLen;
-          seq1.forEach((b, i) => {
-            const h = ((BASE_FREQ[b] - 200) / 400) * (canvas.height * 0.42);
-            ctx.fillStyle = "rgba(56, 189, 248, 0.7)";
-            ctx.fillRect(i * barW, canvas.height / 2 - h, Math.max(2, barW - 2), h);
-          });
-          seq2.forEach((b, i) => {
-            const h = ((BASE_FREQ[b] - 200) / 400) * (canvas.height * 0.42);
-            ctx.fillStyle = "rgba(244, 114, 182, 0.7)";
-            ctx.fillRect(i * barW, canvas.height / 2, Math.max(2, barW - 2), h);
-          });
-        }
-        animId = requestAnimationFrame(render);
+        };
+
+        drawWave(s1.nm, s1.energy, rgb1, 0);
+        drawWave(s2.nm, s2.energy, rgb2, Math.PI * 0.5);
+
+        const statusParts = [];
+        if (s1.active) statusParts.push(`P1: ${s1.nm.toFixed(0)} nm (${nmToTHz(s1.nm).toFixed(0)} THz)`);
+        if (s2.active) statusParts.push(`P2: ${s2.nm.toFixed(0)} nm (${nmToTHz(s2.nm).toFixed(0)} THz)`);
+        document.getElementById("lightStatus").textContent = statusParts.join("  •  ") || "Fading...";
+      } else {
+        document.getElementById("lightStatus").textContent = "Idle (380–750 nm)";
       }
-      render();
+
+      // Full-sequence light strip (top half = P1, bottom half = P2)
+      const maxLen = Math.max(seq1.length, seq2.length, 1);
+      const cellW = w / maxLen;
+      seq1.forEach((b, i) => {
+        const c = wavelengthToRGB(BASE_WAVELENGTH_NM[b]);
+        ctx.fillStyle = rgbStr(c, s1.index === i && s1.active ? 1 : 0.72);
+        ctx.fillRect(i * cellW, stripY, Math.max(2, cellW - 1), stripH / 2 - 1);
+      });
+      seq2.forEach((b, i) => {
+        const c = wavelengthToRGB(BASE_WAVELENGTH_NM[b]);
+        ctx.fillStyle = rgbStr(c, s2.index === i && s2.active ? 1 : 0.72);
+        ctx.fillRect(i * cellW, stripY + stripH / 2 + 1, Math.max(2, cellW - 1), stripH / 2 - 1);
+      });
+
+      // Visible spectrum bar + markers
+      const specGrad = ctx.createLinearGradient(0, 0, w, 0);
+      for (let nm = 380; nm <= 750; nm += 15) {
+        const c = wavelengthToRGB(nm);
+        specGrad.addColorStop((nm - 380) / (750 - 380), `rgb(${c.r},${c.g},${c.b})`);
+      }
+      ctx.fillStyle = specGrad;
+      ctx.fillRect(0, rulerY, w, 10);
+
+      const drawMarker = (nm, label, color) => {
+        const x = ((Math.max(380, Math.min(750, nm)) - 380) / (750 - 380)) * w;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(x, rulerY - 2);
+        ctx.lineTo(x - 6, rulerY - 11);
+        ctx.lineTo(x + 6, rulerY - 11);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = "11px ui-monospace, monospace";
+        ctx.fillText(label, Math.min(w - 36, Math.max(2, x - 14)), rulerY + 22);
+      };
+
+      if (s1.energy > 0.05) drawMarker(s1.nm, `P1 ${s1.nm.toFixed(0)}`, "#38bdf8");
+      if (s2.energy > 0.05) drawMarker(s2.nm, `P2 ${s2.nm.toFixed(0)}`, "#f472b6");
+    }
+
+    function startLoop() {
+      if (animId) cancelAnimationFrame(animId);
+      const frame = (now) => {
+        const seq1 = cleanDNA(document.getElementById("dna1").value);
+        const seq2 = cleanDNA(document.getElementById("dna2").value);
+        drawScope();
+        drawLightVisual(now, seq1, seq2);
+        animId = requestAnimationFrame(frame);
+      };
+      animId = requestAnimationFrame(frame);
     }
 
     document.getElementById("play1").addEventListener("click", () => {
       stopAll();
-      playParent(cleanDNA(document.getElementById("dna1").value), -0.7, "p1Info", "p1Readout", "Parent 1", 1);
-      drawScope();
+      playParent(cleanDNA(document.getElementById("dna1").value), -0.7, "p1Info", "p1Readout", "Parent 1", 1, "p1");
+      startLoop();
     });
 
     document.getElementById("play2").addEventListener("click", () => {
       stopAll();
-      playParent(cleanDNA(document.getElementById("dna2").value), 0.7, "p2Info", "p2Readout", "Parent 2", 1.122); // slight offset for clarity
-      drawScope();
+      playParent(cleanDNA(document.getElementById("dna2").value), 0.7, "p2Info", "p2Readout", "Parent 2", 1.122, "p2");
+      startLoop();
     });
 
     document.getElementById("playBoth").addEventListener("click", () => {
       stopAll();
-      playParent(cleanDNA(document.getElementById("dna1").value), -0.85, "p1Info", "p1Readout", "Parent 1", 1);
-      playParent(cleanDNA(document.getElementById("dna2").value), 0.85, "p2Info", "p2Readout", "Parent 2", 1.122);
-      drawScope();
+      playParent(cleanDNA(document.getElementById("dna1").value), -0.85, "p1Info", "p1Readout", "Parent 1", 1, "p1");
+      playParent(cleanDNA(document.getElementById("dna2").value), 0.85, "p2Info", "p2Readout", "Parent 2", 1.122, "p2");
+      startLoop();
     });
 
     document.getElementById("stopBtn").addEventListener("click", stopAll);
@@ -355,14 +565,9 @@
       const rand = (n) => Array.from({ length: n }, () => bases[Math.floor(Math.random() * 4)]).join("");
       document.getElementById("dna1").value = rand(24);
       document.getElementById("dna2").value = rand(24);
-      drawScope();
     });
 
-    ["dna1", "dna2"].forEach(id => {
-      document.getElementById(id).addEventListener("input", drawScope);
-    });
-
-    drawScope();
+    startLoop();
   </script>
 </body>
 </html>
