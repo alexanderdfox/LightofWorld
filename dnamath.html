@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hurrian Hymn h.6 — DNA Multiplexer, Decoder &amp; Lyre Exporter</title>
+  <title>Hurrian Hymn h.6 — DNA Multiplexer, Decoder &amp; Lyre MP3 Exporter</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 980px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2328; }
     .note { background: #fff8c5; border: 1px solid #d4a72c; padding: 0.7rem 0.9rem; border-radius: 6px; font-size: 0.92rem; }
@@ -25,12 +25,13 @@
     .status { font-size: 0.9rem; color: #57606a; margin-top: 0.45rem; min-height: 1.2em; }
     @media (max-width: 760px) { .grid-3 { grid-template-columns: 1fr; } }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
 <body>
-  <h1>Hurrian Hymn (h.6) — DNA Multiplexer, OGG Decoder &amp; Lyre Exporter</h1>
-  <p>Combines FDM/ring-modulation DNA multiplexing, Goertzel decoding from an <strong>.ogg</strong> file, and a warm plucked-lyre/drone synthesizer for musical Hurrian Hymn exports.</p>
+  <h1>Hurrian Hymn (h.6) — DNA Multiplexer, Audio Decoder &amp; Lyre MP3 Exporter</h1>
+  <p>Combines FDM/ring-modulation DNA multiplexing, Goertzel decoding from an uploaded audio file (<code>.mp3</code>, <code>.ogg</code>, <code>.wav</code>), and a warm plucked-lyre/drone synthesizer exported as <strong>MP3</strong>.</p>
   <div class="note">
-    <strong>Approximation note:</strong> Cuneiform notation on h.6 specifies string-pair terms and counts rather than exact modern Hz. Musical rendering uses a D-Dorian-like pitch set (<code>D4–D5</code>), subtle plucked harmonics, overlapping string decay, and a low fifth/octave drone.
+    <strong>Approximation note:</strong> Cuneiform notation on h.6 specifies string-pair terms and counts rather than exact modern Hz. Musical rendering uses a D-Dorian-like pitch set (<code>D4–D5</code>), subtle plucked harmonics, overlapping string decay, and a low fifth/octave drone. MP3 encoding runs client-side via <code>lamejs</code> (with a WAV fallback only if the CDN script is blocked offline).
   </div>
 
   <div class="grid-3">
@@ -82,13 +83,21 @@
         <option value="choral">Warm Harmonic Pad</option>
       </select>
     </div>
+    <div>
+      <label for="bitrate">MP3 Bitrate</label>
+      <select id="bitrate">
+        <option value="128">128 kbps</option>
+        <option value="192" selected>192 kbps</option>
+        <option value="256">256 kbps</option>
+      </select>
+    </div>
     <button id="runBtn" type="button">Multiplex &amp; Map</button>
     <button id="resetBtn" type="button">Reset h.6 DNA</button>
   </div>
 
-  <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Import OGG file">
-    <strong>Drop an .ogg file here</strong> to decode DNA &amp; rebuild the hymn arrangement (or click to browse)
-    <input id="oggInput" type="file" accept=".ogg,audio/ogg,audio/*" hidden />
+  <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Import audio file">
+    <strong>Drop an audio file here</strong> (.mp3, .ogg, .wav) to decode DNA &amp; rebuild the hymn arrangement (or click to browse)
+    <input id="audioInput" type="file" accept="audio/*,.mp3,.ogg,.wav" hidden />
   </div>
 
   <div class="audio-controls" role="region" aria-label="Playback controls">
@@ -100,11 +109,11 @@
     <button id="stopBtn" type="button">Stop</button>
   </div>
 
-  <div class="audio-controls" role="region" aria-label="Export controls">
-    <span class="audio-label">Export Musical Hymn:</span>
-    <button id="exportHymnOggBtn" type="button">Export Hymn (.ogg)</button>
-    <button id="exportMelodyOggBtn" type="button">Export Melody (.ogg)</button>
-    <button id="exportRawBundleBtn" type="button">Export Raw FDM + Hymn (.ogg)</button>
+  <div class="audio-controls" role="region" aria-label="MP3 export controls">
+    <span class="audio-label">Export MP3:</span>
+    <button id="exportHymnMp3Btn" type="button">Export Hymn (.mp3)</button>
+    <button id="exportMelodyMp3Btn" type="button">Export Melody (.mp3)</button>
+    <button id="exportRawBundleBtn" type="button">Export Raw FDM + Hymn (.mp3)</button>
   </div>
   <div id="status" class="status" aria-live="polite"></div>
 
@@ -306,7 +315,6 @@
       if (activeSource) { try { activeSource.stop(); } catch (_) {} activeSource.disconnect(); activeSource = null; }
     }
 
-    // Karplus-like warm plucked lyre + soft low-pass + D/A drone
     function renderHymnBuffer(ctx, modeOverride) {
       const sr = ctx.sampleRate;
       const stepSec = parseFloat(document.getElementById("tempoSec").value) || 0.48;
@@ -317,7 +325,6 @@
       const buf = ctx.createBuffer(1, totalSamples, sr);
       const out = buf.getChannelData(0);
 
-      // Soft fifth drone (D3 + A3) with gentle breath
       for (let i = 0; i < totalSamples; i++) {
         const t = i / sr;
         const fade = Math.min(1, i / (sr * 0.25), (totalSamples - i) / (sr * 0.5));
@@ -353,14 +360,12 @@
           addPluck(r.f2, start, Math.floor(stepSamples * 2.1), 0.16);
           addPluck(r.f3, start, Math.floor(stepSamples * 1.8), 0.11);
         } else {
-          // lyre_drone
           addPluck(r.f1, start, Math.floor(stepSamples * 1.8), 0.26);
           addPluck(r.f2, start + Math.floor(stepSamples * 0.18), Math.floor(stepSamples * 1.6), 0.17);
           addPluck(r.f3, start + Math.floor(stepSamples * 0.5), Math.floor(stepSamples * 1.2), 0.10);
         }
       }
 
-      // Gentle low-pass smoothing & peak normalization
       let peak = 0.001;
       for (let i = 0; i < totalSamples; i++) {
         const a = Math.abs(out[i]);
@@ -396,37 +401,68 @@
       playBuffer(buf);
     }
 
-    function exportBufferToOgg(buf, filename) {
-      const status = document.getElementById("status");
-      const mime = typeof MediaRecorder !== "undefined"
-        ? ["audio/ogg;codecs=opus", "audio/ogg;codecs=vorbis", "audio/ogg"].find(t => MediaRecorder.isTypeSupported(t))
-        : null;
-      if (!mime) { status.textContent = "OGG MediaRecorder not supported in this browser."; return Promise.resolve(); }
-      return new Promise(resolve => {
-        const ctx = getCtx();
-        const dest = ctx.createMediaStreamDestination();
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.connect(dest);
-        const rec = new MediaRecorder(dest.stream, { mimeType: mime });
-        const chunks = [];
-        rec.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
-        rec.onstop = () => {
-          const blob = new Blob(chunks, { type: "audio/ogg" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url; a.download = filename; a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          status.textContent = `Exported ${filename}`;
-          resolve();
-        };
-        rec.start();
-        src.onended = () => setTimeout(() => { if (rec.state !== "inactive") rec.stop(); }, 120);
-        src.start();
-      });
+    function encodeWavBlob(buf) {
+      const ch = buf.getChannelData(0);
+      const sr = buf.sampleRate;
+      const ab = new ArrayBuffer(44 + ch.length * 2);
+      const view = new DataView(ab);
+      const write = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+      write(0, "RIFF"); view.setUint32(4, 36 + ch.length * 2, true); write(8, "WAVE");
+      write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true); view.setUint32(24, sr, true); view.setUint32(28, sr * 2, true);
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, "data");
+      view.setUint32(40, ch.length * 2, true);
+      let off = 44;
+      for (let i = 0; i < ch.length; i++) {
+        const s = Math.max(-1, Math.min(1, ch[i]));
+        view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        off += 2;
+      }
+      return new Blob([ab], { type: "audio/wav" });
     }
 
-    async function handleOggImport(file) {
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function exportBufferToMp3(buf, filename) {
+      const status = document.getElementById("status");
+      const kbps = parseInt(document.getElementById("bitrate").value, 10) || 192;
+      const lameGlobal = window.lamejs;
+      if (!lameGlobal || !lameGlobal.Mp3Encoder) {
+        const fallbackName = filename.replace(/\.mp3$/i, ".wav");
+        triggerDownload(encodeWavBlob(buf), fallbackName);
+        status.textContent = `lamejs unavailable; exported ${fallbackName} fallback.`;
+        return;
+      }
+
+      status.textContent = `Encoding ${filename} (${kbps} kbps)...`;
+      const samples = buf.getChannelData(0);
+      const pcm = new Int16Array(samples.length);
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+
+      const encoder = new lameGlobal.Mp3Encoder(1, buf.sampleRate, kbps);
+      const blockSize = 1152;
+      const chunks = [];
+      for (let i = 0; i < pcm.length; i += blockSize) {
+        const mp3buf = encoder.encodeBuffer(pcm.subarray(i, i + blockSize));
+        if (mp3buf.length > 0) chunks.push(mp3buf);
+      }
+      const tail = encoder.flush();
+      if (tail.length > 0) chunks.push(tail);
+
+      triggerDownload(new Blob(chunks, { type: "audio/mpeg" }), filename);
+      status.textContent = `Exported ${filename} (${kbps} kbps MP3).`;
+    }
+
+    async function handleAudioImport(file) {
       const status = document.getElementById("status");
       status.textContent = `Decoding ${file.name}...`;
       const ctx = getCtx();
@@ -456,26 +492,26 @@
     document.getElementById("playRawMulBtn").addEventListener("click", () => playRaw(rawSignals.mul, 1));
     document.getElementById("stopBtn").addEventListener("click", stopAudio);
 
-    document.getElementById("exportHymnOggBtn").addEventListener("click", () =>
-      exportBufferToOgg(renderHymnBuffer(getCtx()), "hurrian_h6_lyre.ogg"));
-    document.getElementById("exportMelodyOggBtn").addEventListener("click", () =>
-      exportBufferToOgg(renderHymnBuffer(getCtx(), "melody_only"), "hurrian_h6_melody.ogg"));
+    document.getElementById("exportHymnMp3Btn").addEventListener("click", () =>
+      exportBufferToMp3(renderHymnBuffer(getCtx()), "hurrian_h6_lyre.mp3"));
+    document.getElementById("exportMelodyMp3Btn").addEventListener("click", () =>
+      exportBufferToMp3(renderHymnBuffer(getCtx(), "melody_only"), "hurrian_h6_melody.mp3"));
     document.getElementById("exportRawBundleBtn").addEventListener("click", async () => {
       const ctx = getCtx();
       const rawBuf = ctx.createBuffer(1, rawSignals.sum.length, MUX_SR);
       const d = rawBuf.getChannelData(0);
       for (let i = 0; i < rawSignals.sum.length; i++) d[i] = Math.max(-1, Math.min(1, (rawSignals.sum[i] / 3) * 0.25));
-      await exportBufferToOgg(rawBuf, "hurrian_h6_raw_fdm.ogg");
+      exportBufferToMp3(rawBuf, "hurrian_h6_raw_fdm.mp3");
       await new Promise(r => setTimeout(r, 300));
-      await exportBufferToOgg(renderHymnBuffer(ctx), "hurrian_h6_lyre.ogg");
+      exportBufferToMp3(renderHymnBuffer(ctx), "hurrian_h6_lyre.mp3");
     });
 
-    const dz = document.getElementById("dropzone"), inp = document.getElementById("oggInput");
+    const dz = document.getElementById("dropzone"), inp = document.getElementById("audioInput");
     dz.addEventListener("click", () => inp.click());
     dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
     dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
-    dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("dragover"); if (e.dataTransfer.files[0]) handleOggImport(e.dataTransfer.files[0]); });
-    inp.addEventListener("change", e => { if (e.target.files[0]) handleOggImport(e.target.files[0]); });
+    dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("dragover"); if (e.dataTransfer.files[0]) handleAudioImport(e.dataTransfer.files[0]); });
+    inp.addEventListener("change", e => { if (e.target.files[0]) handleAudioImport(e.target.files[0]); });
 
     loadDefaultHymn();
     runMultiplexer();
