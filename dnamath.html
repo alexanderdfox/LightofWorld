@@ -3,36 +3,40 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FDM DNA Multiplexer &amp; Demultiplexer</title>
+  <title>Hurrian Hymn h.6 — Approximate DNA FDM &amp; Ring Modulator</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    .note { background: #fff8c5; border: 1px solid #d4a72c; padding: 0.65rem 0.85rem; border-radius: 6px; font-size: 0.92rem; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
-    .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin-top: 0.75rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: end; margin-top: 0.75rem; }
     label { display: block; font-weight: 600; margin-top: 0.75rem; }
     input[type="text"], select { padding: 0.5rem; font-family: ui-monospace, monospace; }
     input[type="text"] { width: 100%; box-sizing: border-box; text-transform: uppercase; }
     button { padding: 0.6rem 1rem; cursor: pointer; }
     pre { background: #f4f6f8; padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-family: ui-monospace, monospace; }
-    canvas { width: 100%; height: 150px; border: 1px solid #d0d7de; border-radius: 6px; margin-top: 0.4rem; }
-    @media (max-width: 720px) { .grid-3 { grid-template-columns: 1fr; } }
+    canvas { width: 100%; height: 145px; border: 1px solid #d0d7de; border-radius: 6px; margin-top: 0.4rem; }
+    @media (max-width: 740px) { .grid-3 { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
-  <h1>Conceptual FDM DNA Splitter (Parents + Child)</h1>
-  <p>Maps Parent 1, Parent 2, and Child DNA strands into separate frequency bands, combines them via sum (FDM) and/or multiplication (ring modulation), and tests demultiplexing.</p>
+  <h1>Hurrian Hymn (h.6) Approximate DNA Multiplexer</h1>
+  <p>Converts an approximate diatonic/interval transcription of Hurrian Hymn no. 6 into Parent 1, Parent 2, and Child DNA strands, then tests FDM summation and multiplicative sidebands.</p>
+  <div class="note">
+    <strong>Approximation note:</strong> Cuneiform notation on h.6 specifies string-pair terms and counts rather than exact modern Hz; the pitch-to-ACGT mapping here is a conceptual reconstruction for signal experimentation.
+  </div>
 
   <div class="grid-3">
     <div>
-      <label for="parent1">Parent 1 DNA (Low: 300–600 Hz)</label>
-      <input id="parent1" type="text" value="ATGCGTAC" />
+      <label for="parent1">Parent 1 — Hymn Melody DNA (300–600 Hz)</label>
+      <input id="parent1" type="text" />
     </div>
     <div>
-      <label for="parent2">Parent 2 DNA (Mid: 900–1350 Hz)</label>
-      <input id="parent2" type="text" value="GCTAGCTA" />
+      <label for="parent2">Parent 2 — Dyad / Bass DNA (900–1350 Hz)</label>
+      <input id="parent2" type="text" />
     </div>
     <div>
-      <label for="child">Child DNA (High: 1600–2200 Hz)</label>
-      <input id="child" type="text" value="" placeholder="Auto from parents (or type ACGT)" />
+      <label for="child">Child — Hybrid DNA (1600–2200 Hz)</label>
+      <input id="child" type="text" placeholder="Auto from parents (or type ACGT)" />
     </div>
   </div>
 
@@ -54,26 +58,54 @@
         <option value="multiply">Multiply only (f1 * f2 * f3)</option>
       </select>
     </div>
+    <button id="resetHymnBtn" type="button">Load h.6 Approx. DNA</button>
     <button id="runBtn" type="button">Multiplex &amp; Demultiplex</button>
+    <button id="playBtn" type="button">Play Approx. Audio</button>
   </div>
 
   <div id="sumSection">
     <label for="sumCanvas">Sum Signal (f1 + f2 + f3)</label>
-    <canvas id="sumCanvas" width="860" height="150"></canvas>
+    <canvas id="sumCanvas" width="900" height="145"></canvas>
   </div>
 
   <div id="mulSection">
     <label for="mulCanvas">Multiplied Signal (f1 * f2 * f3 — Sidebands)</label>
-    <canvas id="mulCanvas" width="860" height="150"></canvas>
+    <canvas id="mulCanvas" width="900" height="145"></canvas>
   </div>
 
-  <label>Recovered Strands &amp; Diagnostics</label>
+  <label>Recovered Strands &amp; Hymn Diagnostics</label>
   <pre id="output"></pre>
 
   <script>
     const SAMPLE_RATE = 8000;
     const SYMBOL_SEC = 0.04;
     const N = Math.floor(SAMPLE_RATE * SYMBOL_SEC);
+
+    // Approximate pitch classes (Hz) in a nīd qablim / D-Dorian-like register mapped to ACGT
+    const PITCH_TO_BASE = {
+      D4: "A", // ~293.66 Hz
+      E4: "C", // ~329.63 Hz
+      F4: "G", // ~349.23 Hz
+      G4: "T", // ~392.00 Hz
+      A4: "A", // ~440.00 Hz
+      B4: "C", // ~493.88 Hz
+      C5: "G", // ~523.25 Hz
+      D5: "T"  // ~587.33 Hz
+    };
+
+    // Approximate h.6 opening motif sequence (melody notes & paired lower/dyad notes)
+    const HYMN_H6_APPROX = [
+      { term: "kab-li-te 3",    p1: "G4", p2: "D4" },
+      { term: "ir-bu-te 1",     p1: "A4", p2: "E4" },
+      { term: "kab-li-te 3",    p1: "G4", p2: "D4" },
+      { term: "ša-aḫ-ri 1",     p1: "F4", p2: "C5" },
+      { term: "ti-ti-mi-šar 10", p1: "E4", p2: "A4" },
+      { term: "zi-ir-te 1",     p1: "D4", p2: "G4" },
+      { term: "ša-aš-ša-te 2",  p1: "C5", p2: "F4" },
+      { term: "ir-bu-te 2",     p1: "A4", p2: "E4" },
+      { term: "um-bu-be 1",     p1: "B4", p2: "D5" },
+      { term: "na-ad-kab-li 1", p1: "D5", p2: "G4" }
+    ];
 
     const BANDS = {
       p1:    { A: 300,  C: 400,  G: 500,  T: 600 },
@@ -87,6 +119,14 @@
       return seq.toUpperCase().replace(/[^ACGT]/g, "");
     }
 
+    function loadHymnDna() {
+      const p1 = HYMN_H6_APPROX.map(x => PITCH_TO_BASE[x.p1]).join("");
+      const p2 = HYMN_H6_APPROX.map(x => PITCH_TO_BASE[x.p2]).join("");
+      document.getElementById("parent1").value = p1;
+      document.getElementById("parent2").value = p2;
+      document.getElementById("child").value = "";
+    }
+
     function deriveChildDna(p1, p2, rule, targetLen) {
       let out = "";
       for (let i = 0; i < targetLen; i++) {
@@ -98,6 +138,55 @@
         else out += (i % 2 === 0 ? b1 : b2);
       }
       return out;
+    }
+
+    // 100% truth check: every child base must come from either Parent 1 or Parent 2,
+    // and both parents must contribute at least one matching position.
+    function checkParentageTruth(p1, p2, child) {
+      let p1Matches = 0;
+      let p2Matches = 0;
+      let unmatched = 0;
+      const map = [];
+
+      for (let i = 0; i < child.length; i++) {
+        const c = child[i];
+        const b1 = p1[i % p1.length];
+        const b2 = p2[i % p2.length];
+        const match1 = c === b1;
+        const match2 = c === b2;
+
+        if (match1 && match2) {
+          p1Matches++;
+          p2Matches++;
+          map.push("1/2");
+        } else if (match1) {
+          p1Matches++;
+          map.push("P1");
+        } else if (match2) {
+          p2Matches++;
+          map.push("P2");
+        } else {
+          unmatched++;
+          map.push("X");
+        }
+      }
+
+      const total = child.length;
+      const matchedCount = total - unmatched;
+      const pct = total ? (matchedCount / total) * 100 : 0;
+      const belongsToBothFor100Truth =
+        total > 0 && unmatched === 0 && p1Matches > 0 && p2Matches > 0;
+
+      return {
+        belongsToBothFor100Truth,
+        matchedCount,
+        total,
+        pct,
+        p1Matches,
+        p2Matches,
+        unmatched,
+        map: map.join(" ")
+      };
     }
 
     function synthesizeFrame(base, freqMap) {
@@ -162,14 +251,15 @@
       return { rec1, rec2, recChild };
     }
 
+    let lastSumSignal = new Float32Array(0);
+
     document.getElementById("runBtn").addEventListener("click", () => {
       const p1 = sanitizeDna(document.getElementById("parent1").value) || "A";
       const p2 = sanitizeDna(document.getElementById("parent2").value) || "A";
-      const rawChildInput = document.getElementById("child");
       const rule = document.getElementById("inheritance").value;
       const baseLen = Math.max(p1.length, p2.length);
 
-      let child = sanitizeDna(rawChildInput.value);
+      let child = sanitizeDna(document.getElementById("child").value);
       let childSource = "manual";
       if (!child) {
         child = deriveChildDna(p1, p2, rule, baseLen);
@@ -179,14 +269,13 @@
       const len = Math.max(p1.length, p2.length, child.length);
       const sumSignal = new Float32Array(len * N);
       const mulSignal = new Float32Array(len * N);
-      const triadFreqs = [];
+      const triads = [];
 
       for (let t = 0; t < len; t++) {
         const b1 = p1[t % p1.length];
         const b2 = p2[t % p2.length];
         const b3 = child[t % child.length];
-
-        triadFreqs.push(`${BANDS.p1[b1]}/${BANDS.p2[b2]}/${BANDS.child[b3]}`);
+        triads.push(`${BANDS.p1[b1]}/${BANDS.p2[b2]}/${BANDS.child[b3]}`);
 
         const f1 = synthesizeFrame(b1, BANDS.p1);
         const f2 = synthesizeFrame(b2, BANDS.p2);
@@ -197,6 +286,7 @@
           mulSignal[t * N + i] = f1[i] * f2[i] * f3[i];
         }
       }
+      lastSumSignal = sumSignal;
 
       const mode = document.getElementById("mode").value;
       const showSum = mode === "both" || mode === "sum";
@@ -207,11 +297,19 @@
       if (showSum) drawWaveform("sumCanvas", sumSignal, "#0969da", 3);
       if (showMul) drawWaveform("mulCanvas", mulSignal, "#9a6700", 1);
 
+      const truth = checkParentageTruth(p1, p2, child);
+      const truthVerdict = truth.belongsToBothFor100Truth
+        ? `YES — Child belongs to BOTH parents for 100% truth (${truth.matchedCount}/${truth.total}, P1 hits: ${truth.p1Matches}, P2 hits: ${truth.p2Matches})`
+        : `NO — Not 100% truth from both parents (${truth.pct.toFixed(1)}% matched ${truth.matchedCount}/${truth.total}, unmatched: ${truth.unmatched}, P1 hits: ${truth.p1Matches}, P2 hits: ${truth.p2Matches})`;
+
       const lines = [
-        `Input Parent 1:              ${p1}`,
-        `Input Parent 2:              ${p2}`,
+        `h.6 Motif Reference:         ${HYMN_H6_APPROX.map(x => x.term).join(" | ")}`,
+        `Parent 1 (Melody DNA):       ${p1}`,
+        `Parent 2 (Dyad DNA):         ${p2}`,
         `Child DNA (${childSource}): ${child}`,
-        `Carrier Triads (Hz):         ${triadFreqs.join(", ")}`
+        `Parentage Truth (100%):      ${truthVerdict}`,
+        `Base Provenance Map:         ${truth.map}`,
+        `Carrier Triads (Hz):         ${triads.join(", ")}`
       ];
 
       if (showSum) {
@@ -231,13 +329,34 @@
         const r2 = mulRec.rec2.slice(0, p2.length);
         const r3 = mulRec.recChild.slice(0, child.length);
         lines.push(
-          `[MUL] Goertzel P1/P2/Child: ${r1} / ${r2} / ${r3} (3-way product shifts energy into combination sidebands)`
+          `[MUL] Goertzel P1/P2/Child: ${r1} / ${r2} / ${r3} (3-way product shifts energy into sidebands)`
         );
       }
 
       document.getElementById("output").textContent = lines.join("\n");
     });
 
+    document.getElementById("playBtn").addEventListener("click", () => {
+      if (!lastSumSignal.length) return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const buffer = ctx.createBuffer(1, lastSumSignal.length, SAMPLE_RATE);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < lastSumSignal.length; i++) {
+        data[i] = (lastSumSignal[i] / 3) * 0.25;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.start();
+    });
+
+    document.getElementById("resetHymnBtn").addEventListener("click", () => {
+      loadHymnDna();
+      document.getElementById("runBtn").click();
+    });
+
+    loadHymnDna();
     document.getElementById("runBtn").click();
   </script>
 </body>
