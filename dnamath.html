@@ -17,6 +17,7 @@
     button { padding: 0.55rem 0.9rem; cursor: pointer; }
     pre { background: #f4f6f8; padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-family: ui-monospace, monospace; }
     canvas { width: 100%; height: 145px; border: 1px solid #d0d7de; border-radius: 6px; margin-top: 0.4rem; }
+    .status { font-size: 0.88rem; color: #57606a; margin-top: 0.4rem; min-height: 1.2em; }
     @media (max-width: 740px) { .grid-3 { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -74,6 +75,17 @@
     <button id="stopAudioBtn" type="button">Stop Audio</button>
   </div>
 
+  <div class="audio-controls" role="region" aria-label="OGG export controls">
+    <span class="audio-label">Export OGG:</span>
+    <button id="exportP1Btn" type="button">Export P1 (.ogg)</button>
+    <button id="exportP2Btn" type="button">Export P2 (.ogg)</button>
+    <button id="exportChildBtn" type="button">Export Child (.ogg)</button>
+    <button id="exportSumBtn" type="button">Export Sum (.ogg)</button>
+    <button id="exportMulBtn" type="button">Export Multiplexed (.ogg)</button>
+    <button id="exportAllBtn" type="button">Export All (.ogg)</button>
+  </div>
+  <div id="exportStatus" class="status" aria-live="polite"></div>
+
   <div id="sumSection">
     <label for="sumCanvas">Sum Signal (f1 + f2 + f3)</label>
     <canvas id="sumCanvas" width="900" height="145"></canvas>
@@ -92,30 +104,22 @@
     const SYMBOL_SEC = 0.04;
     const N = Math.floor(SAMPLE_RATE * SYMBOL_SEC);
 
-    // Approximate pitch classes (Hz) in a nīd qablim / D-Dorian-like register mapped to ACGT
     const PITCH_TO_BASE = {
-      D4: "A", // ~293.66 Hz
-      E4: "C", // ~329.63 Hz
-      F4: "G", // ~349.23 Hz
-      G4: "T", // ~392.00 Hz
-      A4: "A", // ~440.00 Hz
-      B4: "C", // ~493.88 Hz
-      C5: "G", // ~523.25 Hz
-      D5: "T"  // ~587.33 Hz
+      D4: "A", E4: "C", F4: "G", G4: "T",
+      A4: "A", B4: "C", C5: "G", D5: "T"
     };
 
-    // Approximate h.6 opening motif sequence (melody notes & paired lower/dyad notes)
     const HYMN_H6_APPROX = [
-      { term: "kab-li-te 3",    p1: "G4", p2: "D4" },
-      { term: "ir-bu-te 1",     p1: "A4", p2: "E4" },
-      { term: "kab-li-te 3",    p1: "G4", p2: "D4" },
-      { term: "ša-aḫ-ri 1",     p1: "F4", p2: "C5" },
+      { term: "kab-li-te 3",     p1: "G4", p2: "D4" },
+      { term: "ir-bu-te 1",      p1: "A4", p2: "E4" },
+      { term: "kab-li-te 3",     p1: "G4", p2: "D4" },
+      { term: "ša-aḫ-ri 1",      p1: "F4", p2: "C5" },
       { term: "ti-ti-mi-šar 10", p1: "E4", p2: "A4" },
-      { term: "zi-ir-te 1",     p1: "D4", p2: "G4" },
-      { term: "ša-aš-ša-te 2",  p1: "C5", p2: "F4" },
-      { term: "ir-bu-te 2",     p1: "A4", p2: "E4" },
-      { term: "um-bu-be 1",     p1: "B4", p2: "D5" },
-      { term: "na-ad-kab-li 1", p1: "D5", p2: "G4" }
+      { term: "zi-ir-te 1",      p1: "D4", p2: "G4" },
+      { term: "ša-aš-ša-te 2",   p1: "C5", p2: "F4" },
+      { term: "ir-bu-te 2",      p1: "A4", p2: "E4" },
+      { term: "um-bu-be 1",      p1: "B4", p2: "D5" },
+      { term: "na-ad-kab-li 1",  p1: "D5", p2: "G4" }
     ];
 
     const BANDS = {
@@ -151,53 +155,25 @@
       return out;
     }
 
-    // 100% truth check: every child base must come from either Parent 1 or Parent 2,
-    // and both parents must contribute at least one matching position.
     function checkParentageTruth(p1, p2, child) {
-      let p1Matches = 0;
-      let p2Matches = 0;
-      let unmatched = 0;
+      let p1Matches = 0, p2Matches = 0, unmatched = 0;
       const map = [];
-
       for (let i = 0; i < child.length; i++) {
         const c = child[i];
         const b1 = p1[i % p1.length];
         const b2 = p2[i % p2.length];
         const match1 = c === b1;
         const match2 = c === b2;
-
-        if (match1 && match2) {
-          p1Matches++;
-          p2Matches++;
-          map.push("1/2");
-        } else if (match1) {
-          p1Matches++;
-          map.push("P1");
-        } else if (match2) {
-          p2Matches++;
-          map.push("P2");
-        } else {
-          unmatched++;
-          map.push("X");
-        }
+        if (match1 && match2) { p1Matches++; p2Matches++; map.push("1/2"); }
+        else if (match1) { p1Matches++; map.push("P1"); }
+        else if (match2) { p2Matches++; map.push("P2"); }
+        else { unmatched++; map.push("X"); }
       }
-
       const total = child.length;
       const matchedCount = total - unmatched;
       const pct = total ? (matchedCount / total) * 100 : 0;
-      const belongsToBothFor100Truth =
-        total > 0 && unmatched === 0 && p1Matches > 0 && p2Matches > 0;
-
-      return {
-        belongsToBothFor100Truth,
-        matchedCount,
-        total,
-        pct,
-        p1Matches,
-        p2Matches,
-        unmatched,
-        map: map.join(" ")
-      };
+      const belongsToBothFor100Truth = total > 0 && unmatched === 0 && p1Matches > 0 && p2Matches > 0;
+      return { belongsToBothFor100Truth, matchedCount, total, pct, p1Matches, p2Matches, unmatched, map: map.join(" ") };
     }
 
     function synthesizeFrame(base, freqMap) {
@@ -222,14 +198,10 @@
     }
 
     function decodeFrame(frame, freqMap) {
-      let bestBase = "A";
-      let bestPower = -1;
+      let bestBase = "A", bestPower = -1;
       for (const [base, freq] of Object.entries(freqMap)) {
         const power = goertzelPower(frame, freq);
-        if (power > bestPower) {
-          bestPower = power;
-          bestBase = base;
-        }
+        if (power > bestPower) { bestPower = power; bestBase = base; }
       }
       return bestBase;
     }
@@ -272,6 +244,13 @@
       mul: new Float32Array(0)
     };
 
+    function getAudioContext() {
+      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtx) audioCtx = new AudioContextCtor();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
     function stopAudio() {
       if (activeSource) {
         try { activeSource.stop(); } catch (_) {}
@@ -280,26 +259,142 @@
       }
     }
 
+    function buildAudioBuffer(ctx, signal, normDivisor, gain) {
+      const buffer = ctx.createBuffer(1, signal.length, SAMPLE_RATE);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < signal.length; i++) {
+        data[i] = Math.max(-1, Math.min(1, (signal[i] / normDivisor) * gain));
+      }
+      return buffer;
+    }
+
     function playSignal(signal, normDivisor = 1, gain = 0.25) {
       if (!signal || !signal.length) return;
       stopAudio();
-      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-      if (!audioCtx) audioCtx = new AudioContextCtor();
-      if (audioCtx.state === "suspended") audioCtx.resume();
-
-      const buffer = audioCtx.createBuffer(1, signal.length, SAMPLE_RATE);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < signal.length; i++) {
-        data[i] = (signal[i] / normDivisor) * gain;
-      }
-      const src = audioCtx.createBufferSource();
+      const ctx = getAudioContext();
+      const buffer = buildAudioBuffer(ctx, signal, normDivisor, gain);
+      const src = ctx.createBufferSource();
       src.buffer = buffer;
-      src.connect(audioCtx.destination);
-      src.onended = () => {
-        if (activeSource === src) activeSource = null;
-      };
+      src.connect(ctx.destination);
+      src.onended = () => { if (activeSource === src) activeSource = null; };
       activeSource = src;
       src.start();
+    }
+
+    function getSupportedOggMimeType() {
+      if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+        return null;
+      }
+      const candidates = [
+        "audio/ogg;codecs=opus",
+        "audio/ogg;codecs=vorbis",
+        "audio/ogg"
+      ];
+      return candidates.find(type => MediaRecorder.isTypeSupported(type)) || null;
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function encodeWavFallback(signal, normDivisor, gain) {
+      const numSamples = signal.length;
+      const buffer = new ArrayBuffer(44 + numSamples * 2);
+      const view = new DataView(buffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + numSamples * 2, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, SAMPLE_RATE, true);
+      view.setUint32(28, SAMPLE_RATE * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, numSamples * 2, true);
+      let offset = 44;
+      for (let i = 0; i < numSamples; i++) {
+        const clamped = Math.max(-1, Math.min(1, (signal[i] / normDivisor) * gain));
+        view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+        offset += 2;
+      }
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    function exportSignalToOgg(signal, filenameBase, normDivisor = 1, gain = 0.25) {
+      return new Promise((resolve) => {
+        const statusEl = document.getElementById("exportStatus");
+        if (!signal || !signal.length) {
+          statusEl.textContent = "Nothing to export — run Multiplex & Demultiplex first.";
+          return resolve(false);
+        }
+
+        const mimeType = getSupportedOggMimeType();
+        if (!mimeType) {
+          const wavBlob = encodeWavFallback(signal, normDivisor, gain);
+          triggerDownload(wavBlob, `${filenameBase}.wav`);
+          statusEl.textContent = `Browser lacks OGG MediaRecorder support; exported ${filenameBase}.wav fallback.`;
+          return resolve(false);
+        }
+
+        const ctx = getAudioContext();
+        const buffer = buildAudioBuffer(ctx, signal, normDivisor, gain);
+        const dest = ctx.createMediaStreamDestination();
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(dest);
+
+        const recorder = new MediaRecorder(dest.stream, { mimeType });
+        const chunks = [];
+
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: "audio/ogg" });
+          triggerDownload(blob, `${filenameBase}.ogg`);
+          statusEl.textContent = `Exported ${filenameBase}.ogg (${mimeType})`;
+          resolve(true);
+        };
+
+        statusEl.textContent = `Encoding ${filenameBase}.ogg...`;
+        recorder.start();
+        src.onended = () => {
+          setTimeout(() => {
+            if (recorder.state !== "inactive") recorder.stop();
+          }, 120);
+        };
+        src.start();
+      });
+    }
+
+    async function exportAllToOgg() {
+      const tracks = [
+        ["h6_parent1", lastSignals.p1, 1, 0.25],
+        ["h6_parent2", lastSignals.p2, 1, 0.25],
+        ["h6_child", lastSignals.child, 1, 0.25],
+        ["h6_sum", lastSignals.sum, 3, 0.25],
+        ["h6_multiplexed", lastSignals.mul, 1, 0.35]
+      ];
+      for (const [name, sig, div, gain] of tracks) {
+        if (sig && sig.length) {
+          await exportSignalToOgg(sig, name, div, gain);
+          await new Promise(r => setTimeout(r, 250));
+        }
+      }
     }
 
     document.getElementById("runBtn").addEventListener("click", () => {
@@ -343,13 +438,7 @@
         }
       }
 
-      lastSignals = {
-        p1: p1Signal,
-        p2: p2Signal,
-        child: childSignal,
-        sum: sumSignal,
-        mul: mulSignal
-      };
+      lastSignals = { p1: p1Signal, p2: p2Signal, child: childSignal, sum: sumSignal, mul: mulSignal };
 
       const mode = document.getElementById("mode").value;
       const showSum = mode === "both" || mode === "sum";
@@ -405,6 +494,13 @@
     document.getElementById("playSumBtn").addEventListener("click", () => playSignal(lastSignals.sum, 3, 0.25));
     document.getElementById("playMulBtn").addEventListener("click", () => playSignal(lastSignals.mul, 1, 0.35));
     document.getElementById("stopAudioBtn").addEventListener("click", stopAudio);
+
+    document.getElementById("exportP1Btn").addEventListener("click", () => exportSignalToOgg(lastSignals.p1, "h6_parent1", 1, 0.25));
+    document.getElementById("exportP2Btn").addEventListener("click", () => exportSignalToOgg(lastSignals.p2, "h6_parent2", 1, 0.25));
+    document.getElementById("exportChildBtn").addEventListener("click", () => exportSignalToOgg(lastSignals.child, "h6_child", 1, 0.25));
+    document.getElementById("exportSumBtn").addEventListener("click", () => exportSignalToOgg(lastSignals.sum, "h6_sum", 3, 0.25));
+    document.getElementById("exportMulBtn").addEventListener("click", () => exportSignalToOgg(lastSignals.mul, "h6_multiplexed", 1, 0.35));
+    document.getElementById("exportAllBtn").addEventListener("click", exportAllToOgg);
 
     document.getElementById("resetHymnBtn").addEventListener("click", () => {
       loadHymnDna();
