@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DNA to Audible Frequency (Parents)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --p1: #38bdf8;
+      --p2: #f472b6;
+      --accent: #22c55e;
+    }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      padding: 24px;
+    }
+    .app {
+      width: 100%;
+      max-width: 820px;
+      background: var(--panel);
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    p.sub { margin: 0 0 20px; color: var(--muted); font-size: 0.95rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .parent-card {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .parent-card h2 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .tag-p1 { color: var(--p1); }
+    .tag-p2 { color: var(--p2); }
+    textarea {
+      width: 100%;
+      height: 86px;
+      box-sizing: border-box;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0b1120;
+      color: var(--text);
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      text-transform: uppercase;
+      resize: vertical;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 18px;
+    }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #0b1120;
+      background: var(--accent);
+    }
+    button.p1 { background: var(--p1); }
+    button.p2 { background: var(--p2); }
+    button.stop { background: #ef4444; color: #fff; }
+    button.secondary { background: #475569; color: #fff; }
+    .setting {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .mapping {
+      margin-top: 14px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .readout {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.9rem;
+    }
+    .readout div {
+      background: #0b1120;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #1e293b;
+    }
+    canvas {
+      width: 100%;
+      height: 150px;
+      margin-top: 16px;
+      background: #0b1120;
+      border-radius: 10px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>DNA to Audible Frequency (Per Parent)</h1>
+    <p class="sub">Maps A, T, C, G bases into human-audible frequencies (220–880 Hz). Parent 1 pans left; Parent 2 pans right when played together.</p>
+
+    <div class="grid">
+      <div class="parent-card">
+        <h2><span class="tag-p1">Parent 1 (Left Channel)</span><span id="p1Info">Ready</span></h2>
+        <textarea id="dna1">ATGCTAGCTAGCATCGATCGATCG</textarea>
+      </div>
+      <div class="parent-card">
+        <h2><span class="tag-p2">Parent 2 (Right Channel)</span><span id="p2Info">Ready</span></h2>
+        <textarea id="dna2">GCTAGCTAATCGATCGATGCTAGC</textarea>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="p1" id="play1">Play Parent 1</button>
+      <button class="p2" id="play2">Play Parent 2</button>
+      <button id="playBoth">Play Both (Duet)</button>
+      <button class="stop" id="stopBtn">Stop</button>
+      <button class="secondary" id="randomBtn">Randomize DNA</button>
+
+      <label class="setting">
+        Tempo (ms/base):
+        <input type="range" id="tempo" min="120" max="700" value="280" />
+        <span id="tempoVal">280ms</span>
+      </label>
+
+      <label class="setting">
+        Wave:
+        <select id="waveType">
+          <option value="sine">Sine</option>
+          <option value="triangle" selected>Triangle</option>
+          <option value="sawtooth">Sawtooth</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="readout">
+      <div id="p1Readout">Parent 1: —</div>
+      <div id="p2Readout">Parent 2: —</div>
+    </div>
+
+    <canvas id="scope" width="770" height="150"></canvas>
+
+    <div class="mapping">
+      Base mapping: <strong>A</strong> = 261.63 Hz (C4), <strong>T</strong> = 329.63 Hz (E4), <strong>C</strong> = 392.00 Hz (G4), <strong>G</strong> = 523.25 Hz (C5). Non-ATCG characters are ignored.
+    </div>
+  </div>
+
+  <script>
+    const BASE_FREQ = {
+      A: 261.63,
+      T: 329.63,
+      C: 392.00,
+      G: 523.25
+    };
+
+    let audioCtx = null;
+    let activeTimers = [];
+    let activeNodes = [];
+    let animId = null;
+
+    const tempoInput = document.getElementById("tempo");
+    const tempoVal = document.getElementById("tempoVal");
+    tempoInput.addEventListener("input", () => {
+      tempoVal.textContent = `${tempoInput.value}ms`;
+    });
+
+    function cleanDNA(str) {
+      return (str.toUpperCase().match(/[ATCG]/g) || []);
+    }
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    }
+
+    function stopAll() {
+      activeTimers.forEach(id => clearTimeout(id));
+      activeTimers = [];
+      activeNodes.forEach(({ osc, gain }) => {
+        try {
+          gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.02);
+          osc.stop(audioCtx.currentTime + 0.08);
+        } catch (_) {}
+      });
+      activeNodes = [];
+      if (animId) cancelAnimationFrame(animId);
+      document.getElementById("p1Info").textContent = "Stopped";
+      document.getElementById("p2Info").textContent = "Stopped";
+    }
+
+    function playParent(seq, pan, labelId, readoutId, title, pitchShift = 1) {
+      if (!seq.length) return;
+      ensureAudio();
+
+      const stepMs = Number(tempoInput.value);
+      const wave = document.getElementById("waveType").value;
+      const now = audioCtx.currentTime;
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const panner = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
+
+      osc.type = wave;
+      gain.gain.setValueAtTime(0.0001, now);
+
+      osc.connect(gain);
+      if (panner) {
+        panner.pan.setValueAtTime(pan, now);
+        gain.connect(panner);
+        panner.connect(audioCtx.destination);
+      } else {
+        gain.connect(audioCtx.destination);
+      }
+
+      osc.start(now);
+      activeNodes.push({ osc, gain });
+
+      seq.forEach((base, idx) => {
+        const t = setTimeout(() => {
+          const freq = BASE_FREQ[base] * pitchShift;
+          const cur = audioCtx.currentTime;
+          osc.frequency.setTargetAtTime(freq, cur, 0.015);
+          gain.gain.cancelScheduledValues(cur);
+          gain.gain.setValueAtTime(0.001, cur);
+          gain.gain.linearRampToValueAtTime(0.18, cur + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.02, cur + (stepMs / 1000) * 0.92);
+
+          document.getElementById(labelId).textContent = `${idx + 1}/${seq.length}`;
+          document.getElementById(readoutId).textContent = `${title}: ${base} → ${freq.toFixed(1)} Hz`;
+        }, idx * stepMs);
+        activeTimers.push(t);
+      });
+
+      const endTimer = setTimeout(() => {
+        try {
+          gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.03);
+          osc.stop(audioCtx.currentTime + 0.12);
+        } catch (_) {}
+        document.getElementById(labelId).textContent = "Done";
+      }, seq.length * stepMs + 80);
+      activeTimers.push(endTimer);
+    }
+
+    function drawScope() {
+      const canvas = document.getElementById("scope");
+      const ctx = canvas.getContext("2d");
+      const seq1 = cleanDNA(document.getElementById("dna1").value);
+      const seq2 = cleanDNA(document.getElementById("dna2").value);
+      const stepMs = Number(tempoInput.value);
+
+      const analyser = audioCtx ? audioCtx.createAnalyser() : null;
+      if (analyser && activeNodes.length) {
+        activeNodes.forEach(({ gain }) => gain.connect(analyser));
+      }
+
+      const data = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
+
+      function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height / 2);
+        ctx.lineTo(canvas.width, canvas.height / 2);
+        ctx.stroke();
+
+        if (analyser && activeNodes.length) {
+          analyser.fftSize = 1024;
+          analyser.getByteTimeDomainData(data);
+          ctx.strokeStyle = "#22c55e";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let i = 0; i < data.length; i++) {
+            const x = (i / data.length) * canvas.width;
+            const y = (data[i] / 128) * (canvas.height / 2);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        } else {
+          // Static frequency bar preview for both parents
+          const maxLen = Math.max(seq1.length, seq2.length, 1);
+          const barW = canvas.width / maxLen;
+          seq1.forEach((b, i) => {
+            const h = ((BASE_FREQ[b] - 200) / 400) * (canvas.height * 0.42);
+            ctx.fillStyle = "rgba(56, 189, 248, 0.7)";
+            ctx.fillRect(i * barW, canvas.height / 2 - h, Math.max(2, barW - 2), h);
+          });
+          seq2.forEach((b, i) => {
+            const h = ((BASE_FREQ[b] - 200) / 400) * (canvas.height * 0.42);
+            ctx.fillStyle = "rgba(244, 114, 182, 0.7)";
+            ctx.fillRect(i * barW, canvas.height / 2, Math.max(2, barW - 2), h);
+          });
+        }
+        animId = requestAnimationFrame(render);
+      }
+      render();
+    }
+
+    document.getElementById("play1").addEventListener("click", () => {
+      stopAll();
+      playParent(cleanDNA(document.getElementById("dna1").value), -0.7, "p1Info", "p1Readout", "Parent 1", 1);
+      drawScope();
+    });
+
+    document.getElementById("play2").addEventListener("click", () => {
+      stopAll();
+      playParent(cleanDNA(document.getElementById("dna2").value), 0.7, "p2Info", "p2Readout", "Parent 2", 1.122); // slight offset for clarity
+      drawScope();
+    });
+
+    document.getElementById("playBoth").addEventListener("click", () => {
+      stopAll();
+      playParent(cleanDNA(document.getElementById("dna1").value), -0.85, "p1Info", "p1Readout", "Parent 1", 1);
+      playParent(cleanDNA(document.getElementById("dna2").value), 0.85, "p2Info", "p2Readout", "Parent 2", 1.122);
+      drawScope();
+    });
+
+    document.getElementById("stopBtn").addEventListener("click", stopAll);
+
+    document.getElementById("randomBtn").addEventListener("click", () => {
+      const bases = ["A", "T", "C", "G"];
+      const rand = (n) => Array.from({ length: n }, () => bases[Math.floor(Math.random() * 4)]).join("");
+      document.getElementById("dna1").value = rand(24);
+      document.getElementById("dna2").value = rand(24);
+      drawScope();
+    });
+
+    ["dna1", "dna2"].forEach(id => {
+      document.getElementById(id).addEventListener("input", drawScope);
+    });
+
+    drawScope();
+  </script>
+</body>
+</html>
